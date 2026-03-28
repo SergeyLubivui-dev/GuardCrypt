@@ -45,7 +45,7 @@ GuardCrypt позволяет прятать зашифрованные сооб
 
 ### Скачать
 
-Перейдите в [**Releases**](https://github.com/SergeyLubivui-dev/VibeCrypt/releases) и скачайте:
+Перейдите в [**Releases**](https://github.com/SergeyLubivui-dev/GuardCrypt/releases) и скачайте:
 
 - **Windows** — `GuardCrypt-win-x64.zip` (распаковать и запустить `electron.exe`)
 - **Android** — `GuardCrypt.apk`
@@ -53,7 +53,7 @@ GuardCrypt позволяет прятать зашифрованные сооб
 ### Сборка из исходников
 
 ```bash
-git clone https://github.com/SergeyLubivui-dev/VibeCrypt.git
+git clone https://github.com/SergeyLubivui-dev/GuardCrypt.git
 cd VibeCrypt
 npm install
 npm run dev        # Разработка

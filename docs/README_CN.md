@@ -45,7 +45,7 @@ GuardCrypt 允许您将加密的消息和文件隐藏在普通文件中——图
 
 ### 下载
 
-前往 [**Releases**](https://github.com/SergeyLubivui-dev/VibeCrypt/releases) 下载：
+前往 [**Releases**](https://github.com/SergeyLubivui-dev/GuardCrypt/releases) 下载：
 
 - **Windows** — `GuardCrypt-win-x64.zip`（解压后运行 `electron.exe`）
 - **Android** — `GuardCrypt.apk`
@@ -53,7 +53,7 @@ GuardCrypt 允许您将加密的消息和文件隐藏在普通文件中——图
 ### 从源代码构建
 
 ```bash
-git clone https://github.com/SergeyLubivui-dev/VibeCrypt.git
+git clone https://github.com/SergeyLubivui-dev/GuardCrypt.git
 cd VibeCrypt
 npm install
 npm run dev        # 开发模式

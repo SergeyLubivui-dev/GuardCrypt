@@ -54,7 +54,7 @@ GuardCrypt lets you hide encrypted messages and files inside ordinary-looking fi
 
 ### Download
 
-Go to [**Releases**](https://github.com/SergeyLubivui-dev/VibeCrypt/releases) and download:
+Go to [**Releases**](https://github.com/SergeyLubivui-dev/GuardCrypt/releases) and download:
 
 - **Windows** — `GuardCrypt-win-x64.zip` (unpack and run `electron.exe`)
 - **Android** — `GuardCrypt.apk`
@@ -63,7 +63,7 @@ Go to [**Releases**](https://github.com/SergeyLubivui-dev/VibeCrypt/releases) an
 
 ```bash
 # Clone
-git clone https://github.com/SergeyLubivui-dev/VibeCrypt.git
+git clone https://github.com/SergeyLubivui-dev/GuardCrypt.git
 cd VibeCrypt
 
 # Install dependencies

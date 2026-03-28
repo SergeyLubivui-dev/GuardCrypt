@@ -45,7 +45,7 @@ GuardCrypt дазваляе хаваць зашыфраваныя паведам
 
 ### Спампаваць
 
-Перайдзіце ў [**Releases**](https://github.com/SergeyLubivui-dev/VibeCrypt/releases) і спампуйце:
+Перайдзіце ў [**Releases**](https://github.com/SergeyLubivui-dev/GuardCrypt/releases) і спампуйце:
 
 - **Windows** — `GuardCrypt-win-x64.zip` (распакаваць і запусціць `electron.exe`)
 - **Android** — `GuardCrypt.apk`
@@ -53,7 +53,7 @@ GuardCrypt дазваляе хаваць зашыфраваныя паведам
 ### Зборка з зыходнікаў
 
 ```bash
-git clone https://github.com/SergeyLubivui-dev/VibeCrypt.git
+git clone https://github.com/SergeyLubivui-dev/GuardCrypt.git
 cd VibeCrypt
 npm install
 npm run dev        # Распрацоўка

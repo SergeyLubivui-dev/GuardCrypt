@@ -45,7 +45,7 @@ GuardCryptは、暗号化されたメッセージやファイルを普通のフ�
 
 ### ダウンロード
 
-[**Releases**](https://github.com/SergeyLubivui-dev/VibeCrypt/releases)からダウンロード：
+[**Releases**](https://github.com/SergeyLubivui-dev/GuardCrypt/releases)からダウンロード：
 
 - **Windows** — `GuardCrypt-win-x64.zip`（解凍して`electron.exe`を実行）
 - **Android** — `GuardCrypt.apk`
@@ -53,7 +53,7 @@ GuardCryptは、暗号化されたメッセージやファイルを普通のフ�
 ### ソースからビルド
 
 ```bash
-git clone https://github.com/SergeyLubivui-dev/VibeCrypt.git
+git clone https://github.com/SergeyLubivui-dev/GuardCrypt.git
 cd VibeCrypt
 npm install
 npm run dev        # 開発モード
