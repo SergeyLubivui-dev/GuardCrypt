@@ -1104,6 +1104,208 @@ export function registerIpcHandlers(): void {
     },
   );
 
+  // ─── Open Folder Dialog ────────────────────────────────────────────
+  ipcMain.handle('open-folder-dialog', async () => {
+    const win = getMainWindow();
+    if (!win) return null;
+    const result = await dialog.showOpenDialog(win, {
+      properties: ['openDirectory'],
+    });
+    return result.canceled ? null : result.filePaths[0] || null;
+  });
+
+  // ─── Select Output Folder Dialog ──────────────────────────────────
+  ipcMain.handle('select-output-folder', async () => {
+    const win = getMainWindow();
+    if (!win) return null;
+    const result = await dialog.showOpenDialog(win, {
+      properties: ['openDirectory', 'createDirectory'],
+    });
+    return result.canceled ? null : result.filePaths[0] || null;
+  });
+
+  // ─── Folder Walking Utility ───────────────────────────────────────
+  interface FolderFileEntry {
+    relativePath: string;
+    size: number;
+  }
+
+  async function walkFolder(folderPath: string): Promise<FolderFileEntry[]> {
+    const entries: FolderFileEntry[] = [];
+
+    async function walk(dir: string, base: string) {
+      const items = await fsPromises.readdir(dir, { withFileTypes: true });
+      for (const item of items) {
+        const fullPath = path.join(dir, item.name);
+        const relPath = path.relative(base, fullPath).replace(/\\/g, '/');
+        if (item.isDirectory()) {
+          await walk(fullPath, base);
+        } else {
+          const stat = await fsPromises.stat(fullPath);
+          entries.push({ relativePath: relPath, size: stat.size });
+        }
+      }
+    }
+
+    await walk(folderPath, folderPath);
+    return entries;
+  }
+
+  // ─── Symbol Encode Folder → .cipher.txt ───────────────────────────
+  ipcMain.handle(
+    'symbol-encode-folder',
+    async (_event, options: { folderPath: string; password: string; fingerprint: string; level?: string }) => {
+      try {
+        if (!options.folderPath) throw new Error('Folder path is required');
+        if (!options.password) throw new Error('Password is required');
+        if (!options.fingerprint) throw new Error('Fingerprint is required');
+
+        // Validate folder exists
+        const folderStat = await fsPromises.stat(options.folderPath);
+        if (!folderStat.isDirectory()) {
+          throw new Error('Selected path is not a directory');
+        }
+
+        // Walk the folder recursively
+        const fileEntries = await walkFolder(options.folderPath);
+        if (fileEntries.length === 0) {
+          throw new Error('Folder is empty — nothing to encrypt');
+        }
+
+        const folderName = path.basename(options.folderPath);
+
+        // Calculate total size
+        const totalSize = fileEntries.reduce((sum, f) => sum + f.size, 0);
+
+        // Reject if total size exceeds 5 MB for symbol encoding
+        // (the frontend should route large folders to gcrypt-encrypt-folder instead)
+        if (totalSize > 5 * 1024 * 1024) {
+          throw new Error(
+            `Folder is too large for symbol encryption (${formatFileSize(totalSize)}). ` +
+            `Maximum size for symbol mode is 5 MB. Use binary (.gcrypt) mode for larger data.`
+          );
+        }
+
+        // Build manifest
+        const manifest = {
+          name: folderName,
+          files: fileEntries.map(f => ({ path: f.relativePath, size: f.size })),
+          totalSize,
+          createdAt: new Date().toISOString(),
+        };
+        const manifestJson = Buffer.from(JSON.stringify(manifest), 'utf8');
+
+        // Pack binary: [4 bytes: manifest length][manifest JSON][file1 data][file2 data]...
+        const parts: Buffer[] = [];
+        const manifestLenBuf = Buffer.alloc(4);
+        manifestLenBuf.writeUInt32BE(manifestJson.length, 0);
+        parts.push(manifestLenBuf);
+        parts.push(manifestJson);
+
+        // Read and append each file's data
+        for (const entry of fileEntries) {
+          const fullPath = path.join(options.folderPath, entry.relativePath.replace(/\//g, path.sep));
+          const fileData = await fsPromises.readFile(fullPath);
+          parts.push(fileData);
+        }
+
+        const packed = Buffer.concat(parts);
+        const base64 = packed.toString('base64');
+
+        // Encrypt with symbol codec as "FOLDER:<base64>"
+        const { encodeToSymbols } = await import('../crypto/symbol-codec');
+        const validLevels = ['standard', 'hardened', 'paranoid'] as const;
+        const level = validLevels.includes(options.level as any)
+          ? (options.level as typeof validLevels[number])
+          : 'standard';
+        const symbolText = await encodeToSymbols({
+          text: `FOLDER:${base64}`,
+          password: options.password,
+          fingerprint: options.fingerprint,
+          level,
+        });
+
+        return { symbolText, folderName, fileCount: fileEntries.length, totalSize };
+      } catch (err: unknown) {
+        throw new Error(err instanceof Error ? err.message : 'Folder encoding failed');
+      }
+    },
+  );
+
+  // ─── Symbol Decode → Folder ────────────────────────────────────────
+  ipcMain.handle(
+    'symbol-decode-folder',
+    async (_event, options: { symbolText: string; password: string; fingerprint: string; outputDir: string }) => {
+      try {
+        if (!options.symbolText) throw new Error('Symbol text is required');
+        if (!options.password) throw new Error('Password is required');
+        if (!options.fingerprint) throw new Error('Fingerprint is required');
+        if (!options.outputDir) throw new Error('Output directory is required');
+
+        const { decodeFromSymbols } = await import('../crypto/symbol-codec');
+        const decoded = await decodeFromSymbols({
+          symbolText: options.symbolText,
+          password: options.password,
+          fingerprint: options.fingerprint,
+        });
+
+        if (!decoded.startsWith('FOLDER:')) {
+          throw new Error('This is not a folder cipher — it contains text or a file');
+        }
+
+        const base64 = decoded.substring(7); // 'FOLDER:'.length === 7
+        const packed = Buffer.from(base64, 'base64');
+
+        // Parse manifest
+        if (packed.length < 4) {
+          throw new Error('Invalid folder archive: data too short');
+        }
+        const manifestLen = packed.readUInt32BE(0);
+        if (packed.length < 4 + manifestLen) {
+          throw new Error('Invalid folder archive: manifest truncated');
+        }
+        const manifestJson = packed.subarray(4, 4 + manifestLen).toString('utf8');
+        let manifest: { name: string; files: { path: string; size: number }[]; totalSize: number; createdAt: string };
+        try {
+          manifest = JSON.parse(manifestJson);
+        } catch {
+          throw new Error('Invalid folder archive: manifest is not valid JSON');
+        }
+
+        // Create output folder with date/time suffix
+        const now = new Date();
+        const ts = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}_${String(now.getHours()).padStart(2, '0')}-${String(now.getMinutes()).padStart(2, '0')}`;
+        const outputFolderName = `${manifest.name}_${ts}`;
+        const outputPath = path.join(options.outputDir, outputFolderName);
+
+        await fsPromises.mkdir(outputPath, { recursive: true });
+
+        // Extract files
+        let offset = 4 + manifestLen;
+        for (const fileInfo of manifest.files) {
+          if (offset + fileInfo.size > packed.length) {
+            throw new Error(`Invalid folder archive: file data truncated for ${fileInfo.path}`);
+          }
+          const fileData = packed.subarray(offset, offset + fileInfo.size);
+          offset += fileInfo.size;
+
+          // Recreate directory structure
+          const filePath = path.join(outputPath, fileInfo.path.replace(/\//g, path.sep));
+          await fsPromises.mkdir(path.dirname(filePath), { recursive: true });
+          await fsPromises.writeFile(filePath, fileData);
+        }
+
+        return {
+          folderName: manifest.name,
+          fileCount: manifest.files.length,
+          outputPath,
+        };
+      } catch (err: unknown) {
+        throw new Error(err instanceof Error ? err.message : 'Folder decoding failed');
+      }
+    },
+  );
+
   // ─── Read Text File ─────────────────────────────────────────────────
   ipcMain.handle(
     'read-text-file',
@@ -1119,6 +1321,242 @@ export function registerIpcHandlers(): void {
     async (_event, options: { path: string; content: string }) => {
       await fsPromises.writeFile(options.path, options.content, 'utf8');
       return { success: true };
+    },
+  );
+
+  // ─── GCrypt Encrypt File → .gcrypt ─────────────────────────────────
+  ipcMain.handle(
+    'gcrypt-encrypt-file',
+    async (_event, options: { filePath: string; password: string; fingerprint: string; level?: string; outputPath: string }) => {
+      try {
+        if (!options.filePath) throw new Error('File path is required');
+        if (!options.password) throw new Error('Password is required');
+        if (!options.fingerprint) throw new Error('Fingerprint is required');
+        if (!options.outputPath) throw new Error('Output path is required');
+
+        validateFilePath(options.filePath, 'File');
+
+        const win = getMainWindow();
+        sendProgress(win, 5, 'Reading file...');
+
+        const fileContent = await fsPromises.readFile(options.filePath);
+        const fileName = path.basename(options.filePath);
+
+        sendProgress(win, 10, 'Encrypting to .gcrypt...');
+
+        const { encryptToGcrypt } = await import('../crypto/gcrypt-codec');
+        const validLevels = ['standard', 'hardened', 'paranoid'] as const;
+        const level = validLevels.includes(options.level as typeof validLevels[number])
+          ? (options.level as typeof validLevels[number])
+          : 'standard';
+
+        const gcryptBuf = await encryptToGcrypt({
+          data: fileContent,
+          contentType: 'file',
+          name: fileName,
+          password: options.password,
+          fingerprint: options.fingerprint,
+          level,
+          onProgress: (pct) => sendProgress(win, 10 + Math.round(pct * 0.8), 'Encrypting...'),
+        });
+
+        sendProgress(win, 92, 'Saving .gcrypt file...');
+        await fsPromises.writeFile(options.outputPath, gcryptBuf);
+
+        sendProgress(win, 100, 'Complete');
+        return {
+          outputPath: options.outputPath,
+          size: gcryptBuf.length,
+          originalSize: fileContent.length,
+        };
+      } catch (err: unknown) {
+        throw new Error(err instanceof Error ? err.message : 'GCrypt file encryption failed');
+      }
+    },
+  );
+
+  // ─── GCrypt Encrypt Folder → .gcrypt ──────────────────────────────
+  ipcMain.handle(
+    'gcrypt-encrypt-folder',
+    async (_event, options: { folderPath: string; password: string; fingerprint: string; level?: string; outputPath: string }) => {
+      try {
+        if (!options.folderPath) throw new Error('Folder path is required');
+        if (!options.password) throw new Error('Password is required');
+        if (!options.fingerprint) throw new Error('Fingerprint is required');
+        if (!options.outputPath) throw new Error('Output path is required');
+
+        const win = getMainWindow();
+        sendProgress(win, 5, 'Scanning folder...');
+
+        // Validate folder exists
+        const folderStat = await fsPromises.stat(options.folderPath);
+        if (!folderStat.isDirectory()) {
+          throw new Error('Selected path is not a directory');
+        }
+
+        // Walk the folder recursively
+        const fileEntries = await walkFolder(options.folderPath);
+        if (fileEntries.length === 0) {
+          throw new Error('Folder is empty — nothing to encrypt');
+        }
+
+        const folderName = path.basename(options.folderPath);
+        const totalSize = fileEntries.reduce((sum, f) => sum + f.size, 0);
+
+        sendProgress(win, 10, 'Packing folder...');
+
+        // Build manifest — same format as symbol-encode-folder
+        const manifest = {
+          name: folderName,
+          files: fileEntries.map(f => ({ path: f.relativePath, size: f.size })),
+          totalSize,
+          createdAt: new Date().toISOString(),
+        };
+        const manifestJson = Buffer.from(JSON.stringify(manifest), 'utf8');
+
+        // Pack binary: [4 bytes: manifest length][manifest JSON][file1 data][file2 data]...
+        const parts: Buffer[] = [];
+        const manifestLenBuf = Buffer.alloc(4);
+        manifestLenBuf.writeUInt32BE(manifestJson.length, 0);
+        parts.push(manifestLenBuf);
+        parts.push(manifestJson);
+
+        for (const entry of fileEntries) {
+          const fullPath = path.join(options.folderPath, entry.relativePath.replace(/\//g, path.sep));
+          const fileData = await fsPromises.readFile(fullPath);
+          parts.push(fileData);
+        }
+
+        const packed = Buffer.concat(parts);
+
+        sendProgress(win, 30, 'Encrypting to .gcrypt...');
+
+        const { encryptToGcrypt } = await import('../crypto/gcrypt-codec');
+        const validLevels = ['standard', 'hardened', 'paranoid'] as const;
+        const level = validLevels.includes(options.level as typeof validLevels[number])
+          ? (options.level as typeof validLevels[number])
+          : 'standard';
+
+        const gcryptBuf = await encryptToGcrypt({
+          data: packed,
+          contentType: 'folder',
+          name: folderName,
+          password: options.password,
+          fingerprint: options.fingerprint,
+          level,
+          metadata: { fileCount: fileEntries.length },
+          onProgress: (pct) => sendProgress(win, 30 + Math.round(pct * 0.6), 'Encrypting...'),
+        });
+
+        sendProgress(win, 92, 'Saving .gcrypt file...');
+        await fsPromises.writeFile(options.outputPath, gcryptBuf);
+
+        sendProgress(win, 100, 'Complete');
+        return {
+          outputPath: options.outputPath,
+          size: gcryptBuf.length,
+          originalSize: totalSize,
+          folderName,
+          fileCount: fileEntries.length,
+        };
+      } catch (err: unknown) {
+        throw new Error(err instanceof Error ? err.message : 'GCrypt folder encryption failed');
+      }
+    },
+  );
+
+  // ─── GCrypt Decrypt → file or folder ──────────────────────────────
+  ipcMain.handle(
+    'gcrypt-decrypt',
+    async (_event, options: { filePath: string; password: string; fingerprint: string; outputPath?: string; outputDir?: string }) => {
+      try {
+        if (!options.filePath) throw new Error('File path is required');
+        if (!options.password) throw new Error('Password is required');
+        if (!options.fingerprint) throw new Error('Fingerprint is required');
+
+        validateFilePath(options.filePath, 'GCrypt file');
+
+        const win = getMainWindow();
+        sendProgress(win, 5, 'Reading .gcrypt file...');
+
+        const gcryptBuf = await fsPromises.readFile(options.filePath);
+        const { decryptFromGcrypt } = await import('../crypto/gcrypt-codec');
+
+        sendProgress(win, 10, 'Decrypting...');
+
+        const result = await decryptFromGcrypt(
+          gcryptBuf,
+          options.password,
+          options.fingerprint,
+          (pct) => sendProgress(win, 10 + Math.round(pct * 0.7), 'Decrypting...'),
+        );
+
+        if (result.contentType === 'file') {
+          const savePath = options.outputPath || path.join(path.dirname(options.filePath), result.name);
+          sendProgress(win, 90, 'Saving decrypted file...');
+          await fsPromises.writeFile(savePath, result.data);
+          sendProgress(win, 100, 'Complete');
+          return {
+            type: 'file' as const,
+            name: result.name,
+            outputPath: savePath,
+            size: result.data.length,
+            level: result.level,
+          };
+        } else {
+          // Folder: unpack using same format as symbol-encode-folder
+          const packed = result.data;
+          if (packed.length < 4) {
+            throw new Error('Invalid folder archive: data too short');
+          }
+          const manifestLen = packed.readUInt32BE(0);
+          if (packed.length < 4 + manifestLen) {
+            throw new Error('Invalid folder archive: manifest truncated');
+          }
+          const manifestJsonStr = packed.subarray(4, 4 + manifestLen).toString('utf8');
+          let manifest: { name: string; files: { path: string; size: number }[]; totalSize: number; createdAt: string };
+          try {
+            manifest = JSON.parse(manifestJsonStr);
+          } catch {
+            throw new Error('Invalid folder archive: manifest is not valid JSON');
+          }
+
+          // Create output folder with date/time suffix
+          const now = new Date();
+          const ts = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}_${String(now.getHours()).padStart(2, '0')}-${String(now.getMinutes()).padStart(2, '0')}`;
+          const outDirBase = options.outputDir || path.dirname(options.filePath);
+          const outputFolderName = `${manifest.name}_${ts}`;
+          const outputPath = path.join(outDirBase, outputFolderName);
+
+          sendProgress(win, 85, 'Extracting folder...');
+          await fsPromises.mkdir(outputPath, { recursive: true });
+
+          // Extract files
+          let dataOffset = 4 + manifestLen;
+          for (const fileInfo of manifest.files) {
+            if (dataOffset + fileInfo.size > packed.length) {
+              throw new Error(`Invalid folder archive: file data truncated for ${fileInfo.path}`);
+            }
+            const fileData = packed.subarray(dataOffset, dataOffset + fileInfo.size);
+            dataOffset += fileInfo.size;
+
+            const filePath = path.join(outputPath, fileInfo.path.replace(/\//g, path.sep));
+            await fsPromises.mkdir(path.dirname(filePath), { recursive: true });
+            await fsPromises.writeFile(filePath, fileData);
+          }
+
+          sendProgress(win, 100, 'Complete');
+          return {
+            type: 'folder' as const,
+            name: manifest.name,
+            outputPath,
+            fileCount: manifest.files.length,
+            level: result.level,
+          };
+        }
+      } catch (err: unknown) {
+        throw new Error(err instanceof Error ? err.message : 'GCrypt decryption failed');
+      }
     },
   );
 

@@ -15,8 +15,12 @@ import {
   File,
   Download,
   Upload,
+  FolderOpen,
+  Lock,
+  HardDrive,
 } from 'lucide-react';
 import DropZone from './DropZone';
+import ProgressBar from './ProgressBar';
 import PasswordInput from './PasswordInput';
 import { useClipboard } from '../hooks/useClipboard';
 import { useLanguage } from '../i18n/LanguageContext';
@@ -74,6 +78,24 @@ const CipherScreen: React.FC<CipherScreenProps> = ({ onStatusChange }) => {
     dropTxt: 'Перетащите .txt файл с шифром',
     saveDecoded: 'Сохранить файл',
     fileSaved: 'Файл сохранён',
+    encryptFolder: 'Папка',
+    selectFolder: 'Выбрать папку',
+    folderSelected: 'Папка выбрана',
+    filesCount: 'файлов',
+    totalSize: 'общий размер',
+    selectOutputDir: 'Выбрать папку для сохранения',
+    folderDecrypted: 'Папка расшифрована',
+    folderSavedTo: 'Сохранено в',
+    folderWarning: 'Папка слишком большая для символьного шифрования',
+    gcryptMode: 'Бинарный режим (.gcrypt)',
+    gcryptModeDesc: 'Файлы/папки > 5 МБ шифруются в бинарный .gcrypt файл',
+    gcryptSaved: 'Сохранено в .gcrypt',
+    gcryptOriginalSize: 'Исходный размер',
+    gcryptCompressedSize: 'Размер .gcrypt',
+    gcryptDecrypted: 'Расшифровано',
+    dropGcrypt: 'Перетащите .gcrypt или .txt файл',
+    autoModeSymbol: 'Символьный режим (< 5 МБ)',
+    autoModeBinary: 'Бинарный режим (.gcrypt)',
   } : {
     title: 'Cipher',
     subtitle: 'Symbol encryption with fingerprint',
@@ -116,6 +138,24 @@ const CipherScreen: React.FC<CipherScreenProps> = ({ onStatusChange }) => {
     dropTxt: 'Drop .txt cipher file',
     saveDecoded: 'Save file',
     fileSaved: 'File saved',
+    encryptFolder: 'Folder',
+    selectFolder: 'Select folder',
+    folderSelected: 'Folder selected',
+    filesCount: 'files',
+    totalSize: 'total size',
+    selectOutputDir: 'Select output folder',
+    folderDecrypted: 'Folder decrypted',
+    folderSavedTo: 'Saved to',
+    folderWarning: 'Folder is too large for symbol encryption',
+    gcryptMode: 'Binary mode (.gcrypt)',
+    gcryptModeDesc: 'Files/folders > 5 MB are encrypted to a binary .gcrypt file',
+    gcryptSaved: 'Saved as .gcrypt',
+    gcryptOriginalSize: 'Original size',
+    gcryptCompressedSize: '.gcrypt size',
+    gcryptDecrypted: 'Decrypted',
+    dropGcrypt: 'Drop .gcrypt or .txt file',
+    autoModeSymbol: 'Symbol mode (< 5 MB)',
+    autoModeBinary: 'Binary mode (.gcrypt)',
   };
 
   return (
@@ -160,24 +200,43 @@ interface PanelProps {
   onStatusChange: (message: string, type: 'info' | 'success' | 'error' | 'idle') => void;
 }
 
-type InputMode = 'text' | 'file';
+type InputMode = 'text' | 'file' | 'folder';
+
+const SIZE_LIMIT = 5 * 1024 * 1024; // 5 MB threshold for symbol vs gcrypt
 
 const EncodePanel: React.FC<PanelProps> = ({ labels, onStatusChange }) => {
   const [inputMode, setInputMode] = useState<InputMode>('text');
   const [message, setMessage] = useState('');
   const [filePath, setFilePath] = useState<string | null>(null);
+  const [fileSize, setFileSize] = useState<number>(0);
+  const [folderPath, setFolderPath] = useState<string | null>(null);
+  const [folderInfo, setFolderInfo] = useState<{ fileCount: number; totalSize: number } | null>(null);
   const [password, setPassword] = useState('');
   const [fingerprint, setFingerprint] = useState('');
   const [level, setLevel] = useState<CipherLevel>('standard');
   const [result, setResult] = useState<string | null>(null);
   const [resultFileName, setResultFileName] = useState<string | null>(null);
+  const [gcryptResult, setGcryptResult] = useState<{ outputPath: string; size: number; originalSize: number } | null>(null);
   const [isWorking, setIsWorking] = useState(false);
+  const [progress, setProgress] = useState(0);
+  const [progressLabel, setProgressLabel] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
   const { copy } = useClipboard(30000);
 
-  const hasInput = inputMode === 'text' ? message.length > 0 : !!filePath;
+  const hasInput = inputMode === 'text' ? message.length > 0 : inputMode === 'file' ? !!filePath : !!folderPath;
   const canGo = hasInput && password.length > 0 && fingerprint.length > 0 && !isWorking;
+
+  const handleSelectFolder = useCallback(async () => {
+    const selected = await window.guardCrypt.openFolderDialog();
+    if (selected) {
+      setFolderPath(selected);
+      setFolderInfo(null);
+      setResult(null);
+      setGcryptResult(null);
+      setError(null);
+    }
+  }, []);
 
   const handleEncode = useCallback(async () => {
     if (!canGo) return;
@@ -185,12 +244,62 @@ const EncodePanel: React.FC<PanelProps> = ({ labels, onStatusChange }) => {
     setError(null);
     setResult(null);
     setResultFileName(null);
+    setGcryptResult(null);
+    setProgress(0);
+    setProgressLabel(labels.generating);
+    // Listen for progress from main process
+    const unsub = window.guardCrypt.onProgress((p: any) => {
+      const pct = typeof p === 'number' ? p : p?.percent ?? 0;
+      setProgress(pct);
+    });
     try {
-      if (inputMode === 'file' && filePath) {
-        const res = await window.guardCrypt.symbolEncodeFile({ filePath, password, fingerprint, level });
-        setResult(res.symbolText);
-        setResultFileName(res.fileName);
-        onStatusChange(labels.result, 'success');
+      if (inputMode === 'folder' && folderPath) {
+        // Try symbol encoding first, fall back to .gcrypt for large folders
+        try {
+          const res = await window.guardCrypt.symbolEncodeFolder({ folderPath, password, fingerprint, level });
+          setResult(res.symbolText);
+          setResultFileName(res.folderName);
+          setFolderInfo({ fileCount: res.fileCount, totalSize: res.totalSize });
+          onStatusChange(labels.result, 'success');
+        } catch {
+          // Too large for symbol — switch to binary .gcrypt
+          const folderName = folderPath.split(/[\\/]/).pop() || 'folder';
+          const ts = new Date().toISOString().replace(/[:.]/g, '-').substring(0, 16);
+          const defaultName = `${folderName}_${ts}.gcrypt`;
+          const savePath = await window.guardCrypt.saveFileDialog({
+            defaultPath: defaultName,
+            filters: [{ name: 'GCrypt', extensions: ['gcrypt'] }],
+          });
+          if (!savePath) { setIsWorking(false); return; }
+          const res = await window.guardCrypt.gcryptEncryptFolder({ folderPath, password, fingerprint, level, outputPath: savePath });
+          setGcryptResult({ outputPath: res.outputPath, size: res.size, originalSize: res.originalSize });
+          setResultFileName(res.folderName);
+          setFolderInfo({ fileCount: res.fileCount, totalSize: res.originalSize });
+          onStatusChange(`${labels.gcryptSaved}\n${res.outputPath}`, 'success');
+        }
+      } else if (inputMode === 'file' && filePath) {
+        // Try symbol first, fall back to .gcrypt for large files
+        try {
+          const res = await window.guardCrypt.symbolEncodeFile({ filePath, password, fingerprint, level });
+          setResult(res.symbolText);
+          setResultFileName(res.fileName);
+          onStatusChange(labels.result, 'success');
+        } catch {
+          // Too large — switch to binary .gcrypt
+          const fileName = filePath.split(/[\\/]/).pop() || 'file';
+          const baseName = fileName.replace(/\.[^.]+$/, '');
+          const ts = new Date().toISOString().replace(/[:.]/g, '-').substring(0, 16);
+          const defaultName = `${baseName}_${ts}.gcrypt`;
+          const savePath = await window.guardCrypt.saveFileDialog({
+            defaultPath: defaultName,
+            filters: [{ name: 'GCrypt', extensions: ['gcrypt'] }],
+          });
+          if (!savePath) { setIsWorking(false); return; }
+          const res = await window.guardCrypt.gcryptEncryptFile({ filePath, password, fingerprint, level, outputPath: savePath });
+          setGcryptResult({ outputPath: res.outputPath, size: res.size, originalSize: res.originalSize });
+          setResultFileName(fileName);
+          onStatusChange(`${labels.gcryptSaved}\n${res.outputPath}`, 'success');
+        }
       } else {
         const res = await window.guardCrypt.symbolEncode({ text: message, password, fingerprint, level });
         setResult(res.symbolText);
@@ -200,9 +309,11 @@ const EncodePanel: React.FC<PanelProps> = ({ labels, onStatusChange }) => {
       setError(err?.message || labels.error);
       onStatusChange(labels.error, 'error');
     } finally {
-      setIsWorking(false);
+      if (typeof unsub === 'function') unsub();
+      setProgress(100);
+      setTimeout(() => setIsWorking(false), 300);
     }
-  }, [canGo, inputMode, message, filePath, password, fingerprint, level, onStatusChange, labels]);
+  }, [canGo, inputMode, message, filePath, fileSize, folderPath, folderInfo, password, fingerprint, level, onStatusChange, labels]);
 
   const handleCopy = useCallback(() => {
     if (result) { copy(result); setCopied(true); setTimeout(() => setCopied(false), 2000); }
@@ -243,6 +354,11 @@ const EncodePanel: React.FC<PanelProps> = ({ labels, onStatusChange }) => {
             ${inputMode === 'file' ? 'bg-accent-primary/10 text-accent-primary' : 'text-text-secondary hover:text-text-primary'}`}>
           <File className="w-3.5 h-3.5" />{labels.inputFile}
         </button>
+        <button onClick={() => { setInputMode('folder'); setResult(null); }}
+          className={`flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-medium transition-colors duration-150
+            ${inputMode === 'folder' ? 'bg-accent-primary/10 text-accent-primary' : 'text-text-secondary hover:text-text-primary'}`}>
+          <FolderOpen className="w-3.5 h-3.5" />{labels.encryptFolder}
+        </button>
       </div>
 
       {/* Input area */}
@@ -254,16 +370,64 @@ const EncodePanel: React.FC<PanelProps> = ({ labels, onStatusChange }) => {
             className="w-full bg-bg-input border-0 rounded-xl px-4 py-3 text-sm text-text-primary placeholder:text-text-muted focus:outline-none resize-none h-24"
             spellCheck={false} />
         </section>
-      ) : (
+      ) : inputMode === 'file' ? (
         <section className="space-y-2">
           <label className="block text-xs text-text-secondary uppercase tracking-wider">{labels.inputFile}</label>
-          <DropZone onFileDrop={(fp) => { setFilePath(fp); setResult(null); }}
+          <DropZone onFileDrop={async (fp) => {
+              setFilePath(fp); setResult(null); setGcryptResult(null);
+              try { const info = await window.guardCrypt.analyzeFile(fp); setFileSize(info.size); } catch { setFileSize(0); }
+            }}
             label={labels.dropFile} filePath={filePath}
-            onClear={() => { setFilePath(null); setResult(null); }} />
+            onClear={() => { setFilePath(null); setFileSize(0); setResult(null); setGcryptResult(null); }} />
           {filePath && (
             <div className="flex items-center gap-2 text-xs text-text-secondary">
               <File className="w-3 h-3" />
               <span className="truncate">{filePath.split(/[\\/]/).pop()}</span>
+              {fileSize > 0 && (
+                <span className={`ml-1 px-2 py-0.5 rounded text-[10px] font-medium ${fileSize >= SIZE_LIMIT ? 'bg-amber-500/10 text-amber-500' : 'bg-green-500/10 text-green-500'}`}>
+                  {fileSize >= SIZE_LIMIT ? labels.autoModeBinary : labels.autoModeSymbol}
+                </span>
+              )}
+            </div>
+          )}
+        </section>
+      ) : (
+        <section className="space-y-2">
+          <label className="block text-xs text-text-secondary uppercase tracking-wider">{labels.encryptFolder}</label>
+          <button onClick={handleSelectFolder}
+            className={`w-full p-6 rounded-xl border-2 transition-all duration-200 cursor-pointer flex flex-col items-center gap-2
+              ${folderPath
+                ? 'border-[var(--border-subtle)] border-solid bg-bg-card'
+                : 'border-[var(--border-subtle)] border-dashed hover:border-accent-secondary/40'}`}>
+            {folderPath ? (
+              <div className="flex items-center gap-3 w-full">
+                <FolderOpen className="w-5 h-5 text-status-success shrink-0" />
+                <div className="min-w-0 flex-1 text-left">
+                  <p className="text-sm text-text-primary truncate">{folderPath.split(/[\\/]/).pop()}</p>
+                  <p className="text-xs text-text-muted truncate">{folderPath}</p>
+                </div>
+                <button onClick={(e) => { e.stopPropagation(); setFolderPath(null); setFolderInfo(null); setResult(null); }}
+                  className="text-text-muted hover:text-status-error transition-colors duration-200 shrink-0">
+                  <Trash2 className="w-4 h-4" />
+                </button>
+              </div>
+            ) : (
+              <>
+                <div className="w-10 h-10 rounded-xl flex items-center justify-center bg-bg-input">
+                  <FolderOpen className="w-5 h-5 text-text-muted" />
+                </div>
+                <span className="text-sm text-text-muted">{labels.selectFolder}</span>
+              </>
+            )}
+          </button>
+          {folderInfo && (
+            <div className="flex items-center gap-3 text-xs text-text-secondary flex-wrap">
+              <span>{folderInfo.fileCount} {labels.filesCount}</span>
+              <span className="text-text-muted">|</span>
+              <span>{labels.totalSize}: {folderInfo.totalSize < 1024 ? folderInfo.totalSize + ' B' : folderInfo.totalSize < 1024 * 1024 ? (folderInfo.totalSize / 1024).toFixed(1) + ' KB' : (folderInfo.totalSize / (1024 * 1024)).toFixed(1) + ' MB'}</span>
+              <span className={`px-2 py-0.5 rounded text-[10px] font-medium ${folderInfo.totalSize >= SIZE_LIMIT ? 'bg-amber-500/10 text-amber-500' : 'bg-green-500/10 text-green-500'}`}>
+                {folderInfo.totalSize >= SIZE_LIMIT ? labels.autoModeBinary : labels.autoModeSymbol}
+              </span>
             </div>
           )}
         </section>
@@ -313,12 +477,16 @@ const EncodePanel: React.FC<PanelProps> = ({ labels, onStatusChange }) => {
         </div>
       </section>
 
-      <button onClick={handleEncode} disabled={!canGo}
-        className={`w-full py-3 rounded-xl font-semibold text-sm uppercase tracking-wider flex items-center justify-center gap-2 transition-all duration-200
-          ${canGo ? 'bg-accent-primary text-white hover:opacity-90 cursor-pointer' : 'bg-white/5 text-text-muted cursor-not-allowed'}`}>
-        <Hexagon className="w-4 h-4" />
-        {isWorking ? labels.generating : labels.generateBtn}
-      </button>
+      <ProgressBar progress={progress} active={isWorking} label={progressLabel} />
+
+      {!isWorking && (
+        <button onClick={handleEncode} disabled={!canGo}
+          className={`w-full py-3 rounded-xl font-semibold text-sm uppercase tracking-wider flex items-center justify-center gap-2 transition-all duration-200
+            ${canGo ? 'bg-accent-primary text-white hover:opacity-90 cursor-pointer' : 'bg-white/5 text-text-muted cursor-not-allowed'}`}>
+          <Hexagon className="w-4 h-4" />
+          {labels.generateBtn}
+        </button>
+      )}
 
       {error && (
         <div className="p-3 rounded-xl bg-status-error/5 flex items-center gap-2">
@@ -351,28 +519,53 @@ const EncodePanel: React.FC<PanelProps> = ({ labels, onStatusChange }) => {
           </div>
         </div>
       )}
+
+      {gcryptResult && (
+        <div className="space-y-3">
+          <div className="flex items-center gap-2">
+            <Lock className="w-4 h-4 text-status-success" />
+            <span className="text-sm text-status-success">{labels.gcryptSaved}</span>
+          </div>
+          <div className="p-4 rounded-xl bg-bg-card space-y-2">
+            <div className="flex items-center gap-2">
+              <HardDrive className="w-4 h-4 text-accent-primary" />
+              <span className="text-sm text-text-primary font-medium truncate">{gcryptResult.outputPath.split(/[\\/]/).pop()}</span>
+            </div>
+            <p className="text-xs text-text-muted truncate">{gcryptResult.outputPath}</p>
+            <div className="flex items-center gap-4 text-xs text-text-secondary">
+              <span>{labels.gcryptOriginalSize}: {gcryptResult.originalSize < 1024 * 1024 ? (gcryptResult.originalSize / 1024).toFixed(1) + ' KB' : (gcryptResult.originalSize / (1024 * 1024)).toFixed(1) + ' MB'}</span>
+              <span>{labels.gcryptCompressedSize}: {gcryptResult.size < 1024 * 1024 ? (gcryptResult.size / 1024).toFixed(1) + ' KB' : (gcryptResult.size / (1024 * 1024)).toFixed(1) + ' MB'}</span>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };
 
 /* ---- Decode Panel ---- */
 
-type DecodeMode = 'text' | 'file';
+type DecodeMode = 'text' | 'file' | 'folder';
 
 const DecodePanel: React.FC<PanelProps> = ({ labels, onStatusChange }) => {
   const [decodeMode, setDecodeMode] = useState<DecodeMode>('text');
   const [symbolInput, setSymbolInput] = useState('');
   const [txtFilePath, setTxtFilePath] = useState<string | null>(null);
+  const [folderTxtFilePath, setFolderTxtFilePath] = useState<string | null>(null);
   const [password, setPassword] = useState('');
   const [fingerprint, setFingerprint] = useState('');
   const [result, setResult] = useState<string | null>(null);
   const [isFileResult, setIsFileResult] = useState(false);
+  const [folderResult, setFolderResult] = useState<{ folderName: string; fileCount: number; outputPath: string } | null>(null);
+  const [gcryptDecryptResult, setGcryptDecryptResult] = useState<{ type: 'file' | 'folder'; name: string; outputPath: string; size?: number; fileCount?: number } | null>(null);
   const [isWorking, setIsWorking] = useState(false);
+  const [progress, setProgress] = useState(0);
+  const [progressLabel, setProgressLabel] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
   const { copy, timeLeft, clear: clearClipboard } = useClipboard(30000);
 
-  const hasInput = decodeMode === 'text' ? symbolInput.length > 0 : !!txtFilePath;
+  const hasInput = decodeMode === 'text' ? symbolInput.length > 0 : decodeMode === 'file' ? !!txtFilePath : !!folderTxtFilePath;
   const canGo = hasInput && password.length > 0 && fingerprint.length > 0 && !isWorking;
 
   // Load .txt file content into symbolInput
@@ -384,26 +577,125 @@ const DecodePanel: React.FC<PanelProps> = ({ labels, onStatusChange }) => {
     // Actually the symbolInput is filled from the file on decode, not here
   }, []);
 
+  const handleFolderTxtDrop = useCallback(async (fp: string) => {
+    setFolderTxtFilePath(fp);
+    setError(null);
+    setResult(null);
+    setFolderResult(null);
+  }, []);
+
+  // Helper: detect if a file path is a .gcrypt file
+  const isGcryptFile = (fp: string) => fp.toLowerCase().endsWith('.gcrypt');
+
   const handleDecode = useCallback(async () => {
     if (!canGo) return;
     setIsWorking(true);
     setError(null);
     setResult(null);
     setIsFileResult(false);
+    setFolderResult(null);
+    setGcryptDecryptResult(null);
+    setProgress(0);
+    setProgressLabel(labels.decrypting);
+    const unsub = window.guardCrypt.onProgress((p: any) => {
+      const pct = typeof p === 'number' ? p : p?.percent ?? 0;
+      setProgress(pct);
+    });
 
     try {
+      // Check for .gcrypt file in file or folder decode mode
+      const currentFilePath = decodeMode === 'file' ? txtFilePath : decodeMode === 'folder' ? folderTxtFilePath : null;
+      if (currentFilePath && isGcryptFile(currentFilePath)) {
+        // .gcrypt file decryption path
+        if (true) {
+          // For file type: ask save location; for folder type: ask output dir
+          // We don't know the type yet, so decrypt first with temp handling
+          const gcryptRes = await window.guardCrypt.gcryptDecrypt({
+            filePath: currentFilePath,
+            password,
+            fingerprint,
+          });
+
+          if (gcryptRes.type === 'file') {
+            // Ask where to save
+            const ext = gcryptRes.name.includes('.') ? '.' + gcryptRes.name.split('.').pop() : '';
+            const savePath = await window.guardCrypt.saveFileDialog({
+              defaultPath: gcryptRes.name,
+              filters: ext ? [{ name: `${ext.replace('.','').toUpperCase()} files`, extensions: [ext.replace('.', '')] }, { name: 'All files', extensions: ['*'] }] : [{ name: 'All files', extensions: ['*'] }],
+            });
+            if (savePath) {
+              // Re-decrypt to the chosen path
+              const finalRes = await window.guardCrypt.gcryptDecrypt({
+                filePath: currentFilePath,
+                password,
+                fingerprint,
+                outputPath: savePath,
+              });
+              setGcryptDecryptResult(finalRes);
+              onStatusChange(labels.gcryptDecrypted, 'success');
+            }
+          } else {
+            // Folder: already extracted to a temp location, show the result
+            setGcryptDecryptResult(gcryptRes);
+            onStatusChange(labels.gcryptDecrypted, 'success');
+          }
+        }
+        setIsWorking(false);
+        return;
+      }
+
+      // Folder decode mode (symbol encoded)
+      if (decodeMode === 'folder' && folderTxtFilePath) {
+        const fileContent = await window.guardCrypt.readTextFile(folderTxtFilePath);
+        const textToDecode = fileContent.content;
+
+        // Ask for output directory
+        const outputDir = await window.guardCrypt.selectOutputFolder();
+        if (!outputDir) {
+          setIsWorking(false);
+          return;
+        }
+
+        const res = await window.guardCrypt.symbolDecodeFolder({
+          symbolText: textToDecode,
+          password,
+          fingerprint,
+          outputDir,
+        });
+        setFolderResult(res);
+        onStatusChange(labels.folderDecrypted, 'success');
+        setIsWorking(false);
+        return;
+      }
+
       let textToDecode = symbolInput;
 
       // If in file mode, read the .txt file first
       if (decodeMode === 'file' && txtFilePath) {
-        const fileContent = await (window.guardCrypt as any).readTextFile(txtFilePath);
+        const fileContent = await window.guardCrypt.readTextFile(txtFilePath);
         textToDecode = fileContent.content;
       }
 
       const res = await window.guardCrypt.symbolDecode({ symbolText: textToDecode, password, fingerprint });
 
-      // Check if result is a file
-      if (res.text.startsWith('FILE:')) {
+      // Check if result is a folder
+      if (res.text.startsWith('FOLDER:')) {
+        // Ask for output directory
+        const outputDir = await window.guardCrypt.selectOutputFolder();
+        if (!outputDir) {
+          setIsWorking(false);
+          return;
+        }
+
+        const folderRes = await window.guardCrypt.symbolDecodeFolder({
+          symbolText: textToDecode,
+          password,
+          fingerprint,
+          outputDir,
+        });
+        setFolderResult(folderRes);
+        onStatusChange(labels.folderDecrypted, 'success');
+      } else if (res.text.startsWith('FILE:')) {
         // First pass — get file metadata (name)
         const meta = await window.guardCrypt.symbolDecodeFile({ symbolText: textToDecode, password, fingerprint });
         const now = new Date();
@@ -430,9 +722,11 @@ const DecodePanel: React.FC<PanelProps> = ({ labels, onStatusChange }) => {
       setError(err?.message || labels.error);
       onStatusChange(labels.error, 'error');
     } finally {
-      setIsWorking(false);
+      if (typeof unsub === 'function') unsub();
+      setProgress(100);
+      setTimeout(() => setIsWorking(false), 300);
     }
-  }, [canGo, decodeMode, symbolInput, txtFilePath, password, fingerprint, onStatusChange, labels]);
+  }, [canGo, decodeMode, symbolInput, txtFilePath, folderTxtFilePath, password, fingerprint, onStatusChange, labels]);
 
   const handleCopy = useCallback(() => {
     if (result) { copy(result); setCopied(true); setTimeout(() => setCopied(false), 2000); }
@@ -442,15 +736,20 @@ const DecodePanel: React.FC<PanelProps> = ({ labels, onStatusChange }) => {
     <div className="space-y-5">
       {/* Decode mode toggle */}
       <div className="flex items-center gap-1 bg-bg-card rounded-xl p-1 w-fit">
-        <button onClick={() => { setDecodeMode('text'); setResult(null); setError(null); }}
+        <button onClick={() => { setDecodeMode('text'); setResult(null); setError(null); setFolderResult(null); }}
           className={`flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-medium transition-colors duration-150
             ${decodeMode === 'text' ? 'bg-accent-primary/10 text-accent-primary' : 'text-text-secondary hover:text-text-primary'}`}>
           <FileText className="w-3.5 h-3.5" />{labels.decodeText}
         </button>
-        <button onClick={() => { setDecodeMode('file'); setResult(null); setError(null); }}
+        <button onClick={() => { setDecodeMode('file'); setResult(null); setError(null); setFolderResult(null); }}
           className={`flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-medium transition-colors duration-150
             ${decodeMode === 'file' ? 'bg-accent-primary/10 text-accent-primary' : 'text-text-secondary hover:text-text-primary'}`}>
           <Upload className="w-3.5 h-3.5" />{labels.decodeFile}
+        </button>
+        <button onClick={() => { setDecodeMode('folder'); setResult(null); setError(null); setFolderResult(null); }}
+          className={`flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-medium transition-colors duration-150
+            ${decodeMode === 'folder' ? 'bg-accent-primary/10 text-accent-primary' : 'text-text-secondary hover:text-text-primary'}`}>
+          <FolderOpen className="w-3.5 h-3.5" />{labels.encryptFolder}
         </button>
       </div>
 
@@ -462,12 +761,31 @@ const DecodePanel: React.FC<PanelProps> = ({ labels, onStatusChange }) => {
             className="w-full bg-bg-input border-0 rounded-xl px-4 py-3 text-lg text-text-primary placeholder:text-text-muted focus:outline-none resize-none h-28 leading-relaxed tracking-wider"
             spellCheck={false} />
         </section>
-      ) : (
+      ) : decodeMode === 'file' ? (
         <section className="space-y-2">
           <label className="block text-xs text-text-secondary uppercase tracking-wider">{labels.decodeFile}</label>
           <DropZone onFileDrop={handleTxtDrop}
-            accept={['.txt']} label={labels.dropTxt} filePath={txtFilePath}
-            onClear={() => { setTxtFilePath(null); setResult(null); setError(null); }} />
+            accept={['.txt', '.gcrypt']} label={labels.dropGcrypt} filePath={txtFilePath}
+            onClear={() => { setTxtFilePath(null); setResult(null); setError(null); setGcryptDecryptResult(null); }} />
+          {txtFilePath && isGcryptFile(txtFilePath) && (
+            <div className="flex items-center gap-2 text-xs">
+              <Lock className="w-3 h-3 text-amber-500" />
+              <span className="text-amber-500 font-medium">{labels.gcryptMode}</span>
+            </div>
+          )}
+        </section>
+      ) : (
+        <section className="space-y-2">
+          <label className="block text-xs text-text-secondary uppercase tracking-wider">{labels.encryptFolder}</label>
+          <DropZone onFileDrop={handleFolderTxtDrop}
+            accept={['.txt', '.gcrypt']} label={labels.dropGcrypt} filePath={folderTxtFilePath}
+            onClear={() => { setFolderTxtFilePath(null); setResult(null); setError(null); setFolderResult(null); setGcryptDecryptResult(null); }} />
+          {folderTxtFilePath && isGcryptFile(folderTxtFilePath) && (
+            <div className="flex items-center gap-2 text-xs">
+              <Lock className="w-3 h-3 text-amber-500" />
+              <span className="text-amber-500 font-medium">{labels.gcryptMode}</span>
+            </div>
+          )}
         </section>
       )}
 
@@ -488,12 +806,16 @@ const DecodePanel: React.FC<PanelProps> = ({ labels, onStatusChange }) => {
           onKeyDown={(e) => { if (e.key === 'Enter' && canGo) handleDecode(); }} />
       </section>
 
-      <button onClick={handleDecode} disabled={!canGo}
-        className={`w-full py-3 rounded-xl font-semibold text-sm uppercase tracking-wider flex items-center justify-center gap-2 transition-all duration-200
-          ${canGo ? 'bg-accent-primary text-white hover:opacity-90 cursor-pointer' : 'bg-white/5 text-text-muted cursor-not-allowed'}`}>
-        <ScanLine className="w-4 h-4" />
-        {isWorking ? labels.decrypting : labels.decryptBtn}
-      </button>
+      <ProgressBar progress={progress} active={isWorking} label={progressLabel} />
+
+      {!isWorking && (
+        <button onClick={handleDecode} disabled={!canGo}
+          className={`w-full py-3 rounded-xl font-semibold text-sm uppercase tracking-wider flex items-center justify-center gap-2 transition-all duration-200
+            ${canGo ? 'bg-accent-primary text-white hover:opacity-90 cursor-pointer' : 'bg-white/5 text-text-muted cursor-not-allowed'}`}>
+          <ScanLine className="w-4 h-4" />
+          {labels.decryptBtn}
+        </button>
+      )}
 
       {error && (
         <div className="p-3 rounded-xl bg-status-error/5 flex items-center gap-2">
@@ -526,6 +848,57 @@ const DecodePanel: React.FC<PanelProps> = ({ labels, onStatusChange }) => {
               <Trash2 className="w-3 h-3" />{labels.clear}
             </button>
           </div>
+        </div>
+      )}
+
+      {folderResult && (
+        <div className="space-y-3">
+          <div className="flex items-center gap-2">
+            <Check className="w-4 h-4 text-status-success" />
+            <span className="text-sm text-status-success">{labels.folderDecrypted}</span>
+          </div>
+          <div className="p-4 rounded-xl bg-bg-card space-y-2">
+            <div className="flex items-center gap-2">
+              <FolderOpen className="w-4 h-4 text-accent-primary" />
+              <span className="text-sm text-text-primary font-medium">{folderResult.folderName}</span>
+            </div>
+            <p className="text-xs text-text-secondary">{folderResult.fileCount} {labels.filesCount}</p>
+            <p className="text-xs text-text-muted">{labels.folderSavedTo}: {folderResult.outputPath}</p>
+          </div>
+          <button onClick={() => { setFolderResult(null); }}
+            className="flex items-center gap-1.5 px-4 py-2 rounded-lg bg-status-error/10 text-status-error text-xs hover:bg-status-error/20 transition-colors duration-200">
+            <Trash2 className="w-3 h-3" />{labels.clear}
+          </button>
+        </div>
+      )}
+
+      {gcryptDecryptResult && (
+        <div className="space-y-3">
+          <div className="flex items-center gap-2">
+            <Lock className="w-4 h-4 text-status-success" />
+            <span className="text-sm text-status-success">{labels.gcryptDecrypted}</span>
+          </div>
+          <div className="p-4 rounded-xl bg-bg-card space-y-2">
+            <div className="flex items-center gap-2">
+              {gcryptDecryptResult.type === 'folder' ? (
+                <FolderOpen className="w-4 h-4 text-accent-primary" />
+              ) : (
+                <File className="w-4 h-4 text-accent-primary" />
+              )}
+              <span className="text-sm text-text-primary font-medium">{gcryptDecryptResult.name}</span>
+            </div>
+            {gcryptDecryptResult.type === 'folder' && gcryptDecryptResult.fileCount != null && (
+              <p className="text-xs text-text-secondary">{gcryptDecryptResult.fileCount} {labels.filesCount}</p>
+            )}
+            {gcryptDecryptResult.type === 'file' && gcryptDecryptResult.size != null && (
+              <p className="text-xs text-text-secondary">{gcryptDecryptResult.size < 1024 * 1024 ? (gcryptDecryptResult.size / 1024).toFixed(1) + ' KB' : (gcryptDecryptResult.size / (1024 * 1024)).toFixed(1) + ' MB'}</p>
+            )}
+            <p className="text-xs text-text-muted">{labels.folderSavedTo}: {gcryptDecryptResult.outputPath}</p>
+          </div>
+          <button onClick={() => { setGcryptDecryptResult(null); }}
+            className="flex items-center gap-1.5 px-4 py-2 rounded-lg bg-status-error/10 text-status-error text-xs hover:bg-status-error/20 transition-colors duration-200">
+            <Trash2 className="w-3 h-3" />{labels.clear}
+          </button>
         </div>
       )}
     </div>

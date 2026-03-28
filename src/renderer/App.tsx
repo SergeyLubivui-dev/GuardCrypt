@@ -12,6 +12,7 @@ import QRVaultScreen from './components/QRVaultScreen';
 import CipherScreen from './components/CipherScreen';
 import FeaturesScreen from './components/FeaturesScreen';
 import SettingsScreen from './components/SettingsScreen';
+import { ToastContainer, useToast } from './components/Toast';
 import { useKeyboardShortcuts } from './hooks/useKeyboardShortcuts';
 import type { AppMode } from './components/Sidebar';
 type StatusType = 'info' | 'success' | 'error' | 'idle';
@@ -44,22 +45,21 @@ const mobilePageTransition = {
 
 const App: React.FC = () => {
   const [activeMode, setActiveMode] = useState<AppMode>('features');
-  const [statusMessage, setStatusMessage] = useState('Ready');
-  const [statusType, setStatusType] = useState<StatusType>('idle');
   const isMobile = useIsMobile();
+  const { toasts, show: showToast, dismiss: dismissToast } = useToast();
 
   const handleStatusChange = useCallback(
     (message: string, type: StatusType) => {
-      setStatusMessage(message);
-      setStatusType(type);
+      if (type === 'success') {
+        showToast('success', message);
+      } else if (type === 'error') {
+        showToast('error', message);
+      }
     },
-    []
+    [showToast]
   );
 
-  const handleCancelOrClear = useCallback(() => {
-    setStatusMessage('Ready');
-    setStatusType('idle');
-  }, []);
+  const handleCancelOrClear = useCallback(() => {}, []);
 
   const shortcuts = useMemo(
     () => ({
@@ -74,9 +74,6 @@ const App: React.FC = () => {
   );
 
   useKeyboardShortcuts(shortcuts);
-
-  void statusMessage;
-  void statusType;
 
   const renderScreenContent = () => (
     <>
@@ -94,7 +91,6 @@ const App: React.FC = () => {
       <ThemeProvider>
         <LanguageProvider>
           <div className="flex flex-col h-screen bg-bg-primary overflow-hidden">
-            {/* Mobile settings gear button - top right */}
             <button
               onClick={() => setActiveMode('settings')}
               className={`fixed top-3 right-3 z-50 w-9 h-9 rounded-full flex items-center justify-center transition-colors duration-200
@@ -102,31 +98,23 @@ const App: React.FC = () => {
                   ? 'bg-accent-primary/15 text-accent-primary'
                   : 'bg-bg-secondary/80 backdrop-blur-sm text-text-muted hover:text-text-primary'
                 }`}
-              aria-label="Settings"
             >
               <Settings size={18} />
             </button>
 
-            {/* Content fills from top to bottom, with padding for bottom nav */}
-            <main
-              className="flex-1 flex flex-col min-h-0 overflow-hidden"
-              style={{ paddingBottom: 'calc(56px + env(safe-area-inset-bottom, 0px))' }}
-            >
+            <main className="flex-1 flex flex-col min-h-0 overflow-hidden"
+              style={{ paddingBottom: 'calc(56px + env(safe-area-inset-bottom, 0px))' }}>
               <AnimatePresence mode="wait">
-                <motion.div
-                  key={activeMode}
-                  className="flex-1 flex flex-col min-h-0"
-                  initial={mobilePageTransition.initial}
-                  animate={mobilePageTransition.animate}
-                  exit={mobilePageTransition.exit}
-                  transition={mobilePageTransition.transition}
-                >
+                <motion.div key={activeMode} className="flex-1 flex flex-col min-h-0"
+                  initial={mobilePageTransition.initial} animate={mobilePageTransition.animate}
+                  exit={mobilePageTransition.exit} transition={mobilePageTransition.transition}>
                   {renderScreenContent()}
                 </motion.div>
               </AnimatePresence>
             </main>
 
             <BottomNav activeMode={activeMode} onModeChange={setActiveMode} />
+            <ToastContainer toasts={toasts} onDismiss={dismissToast} />
           </div>
         </LanguageProvider>
       </ThemeProvider>
@@ -145,10 +133,8 @@ const App: React.FC = () => {
             <main className="flex-1 min-w-0 flex flex-col relative overflow-hidden">
               <AnimatePresence mode="wait">
                 <motion.div key={activeMode} className="flex-1 flex flex-col min-h-0"
-                  initial={pageTransition.initial}
-                  animate={pageTransition.animate}
-                  exit={pageTransition.exit}
-                  transition={pageTransition.transition}>
+                  initial={pageTransition.initial} animate={pageTransition.animate}
+                  exit={pageTransition.exit} transition={pageTransition.transition}>
                   {renderScreenContent()}
                 </motion.div>
               </AnimatePresence>
@@ -156,6 +142,8 @@ const App: React.FC = () => {
               <img src={require('./icon.png')} alt="" className="absolute bottom-3 right-3 w-8 h-8 opacity-10 pointer-events-none select-none" />
             </main>
           </div>
+
+          <ToastContainer toasts={toasts} onDismiss={dismissToast} />
         </div>
       </LanguageProvider>
     </ThemeProvider>

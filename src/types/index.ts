@@ -262,6 +262,41 @@ export interface GuardCryptAPI {
     fingerprint: string;
     outputPath?: string;
   }): Promise<{ fileName: string; fileSize: number; savedTo: string }>;
+  symbolEncodeFolder(options: {
+    folderPath: string;
+    password: string;
+    fingerprint: string;
+    level?: string;
+  }): Promise<{ symbolText: string; folderName: string; fileCount: number; totalSize: number }>;
+  symbolDecodeFolder(options: {
+    symbolText: string;
+    password: string;
+    fingerprint: string;
+    outputDir: string;
+  }): Promise<{ folderName: string; fileCount: number; outputPath: string }>;
+  gcryptEncryptFile(options: {
+    filePath: string;
+    password: string;
+    fingerprint: string;
+    level?: string;
+    outputPath: string;
+  }): Promise<{ outputPath: string; size: number; originalSize: number }>;
+  gcryptEncryptFolder(options: {
+    folderPath: string;
+    password: string;
+    fingerprint: string;
+    level?: string;
+    outputPath: string;
+  }): Promise<{ outputPath: string; size: number; originalSize: number; folderName: string; fileCount: number }>;
+  gcryptDecrypt(options: {
+    filePath: string;
+    password: string;
+    fingerprint: string;
+    outputPath?: string;
+    outputDir?: string;
+  }): Promise<{ type: 'file' | 'folder'; name: string; outputPath: string; size?: number; fileCount?: number; level: string }>;
+  openFolderDialog(): Promise<string | null>;
+  selectOutputFolder(): Promise<string | null>;
   readTextFile(filePath: string): Promise<{ content: string }>;
   writeTextFile(options: { path: string; content: string }): Promise<{ success: boolean }>;
   analyzeFile(filePath: string): Promise<FileAnalysis>;

@@ -80,6 +80,54 @@ const api: GuardCryptAPI = {
     return ipcRenderer.invoke('symbol-decode-file', options);
   },
 
+  symbolEncodeFolder(options: { folderPath: string; password: string; fingerprint: string; level?: string }): Promise<{ symbolText: string; folderName: string; fileCount: number; totalSize: number }> {
+    return ipcRenderer.invoke('symbol-encode-folder', options);
+  },
+
+  symbolDecodeFolder(options: { symbolText: string; password: string; fingerprint: string; outputDir: string }): Promise<{ folderName: string; fileCount: number; outputPath: string }> {
+    return ipcRenderer.invoke('symbol-decode-folder', options);
+  },
+
+  // ─── GCrypt Binary Encryption ─────────────────────────────────────
+
+  gcryptEncryptFile(options: {
+    filePath: string;
+    password: string;
+    fingerprint: string;
+    level?: string;
+    outputPath: string;
+  }): Promise<{ outputPath: string; size: number; originalSize: number }> {
+    return ipcRenderer.invoke('gcrypt-encrypt-file', options);
+  },
+
+  gcryptEncryptFolder(options: {
+    folderPath: string;
+    password: string;
+    fingerprint: string;
+    level?: string;
+    outputPath: string;
+  }): Promise<{ outputPath: string; size: number; originalSize: number; folderName: string; fileCount: number }> {
+    return ipcRenderer.invoke('gcrypt-encrypt-folder', options);
+  },
+
+  gcryptDecrypt(options: {
+    filePath: string;
+    password: string;
+    fingerprint: string;
+    outputPath?: string;
+    outputDir?: string;
+  }): Promise<{ type: 'file' | 'folder'; name: string; outputPath: string; size?: number; fileCount?: number; level: string }> {
+    return ipcRenderer.invoke('gcrypt-decrypt', options);
+  },
+
+  openFolderDialog(): Promise<string | null> {
+    return ipcRenderer.invoke('open-folder-dialog');
+  },
+
+  selectOutputFolder(): Promise<string | null> {
+    return ipcRenderer.invoke('select-output-folder');
+  },
+
   readTextFile(filePath: string): Promise<{ content: string }> {
     return ipcRenderer.invoke('read-text-file', filePath);
   },
