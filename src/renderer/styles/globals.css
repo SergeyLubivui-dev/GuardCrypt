@@ -1,0 +1,185 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/* Fonts are loaded via <link> tags in index.html to avoid FOUC */
+
+/* ── Base Layer ────────────────────────────────────────────────────────── */
+@layer base {
+  :root {
+    /* Dark theme (default) */
+    --bg-primary: #0C0C10;
+    --bg-secondary: #141418;
+    --bg-card: #1C1C22;
+    --bg-card-hover: #242430;
+    --bg-input: #111116;
+    --text-primary: #E8E8F0;
+    --text-secondary: #9090A8;
+    --text-muted: #5C5C72;
+    --border-subtle: rgba(255, 255, 255, 0.06);
+    --accent-primary: #E8364F;
+    --accent-primary-hover: #F04D64;
+    --accent-secondary: #3B9EFF;
+    --dot-color: rgba(255, 255, 255, 0.03);
+  }
+
+  [data-theme="light"] {
+    --bg-primary: #F5F5F7;
+    --bg-secondary: #EEEEF0;
+    --bg-card: #FFFFFF;
+    --bg-card-hover: #F0F0F2;
+    --bg-input: #EEEEEF;
+    --text-primary: #111122;
+    --text-secondary: #44445A;
+    --text-muted: #777790;
+    --border-subtle: rgba(0, 0, 0, 0.08);
+    --accent-primary: #E8364F;
+    --accent-primary-hover: #D42E45;
+    --accent-secondary: #2B7FD4;
+    --dot-color: rgba(0, 0, 0, 0.04);
+  }
+
+  *,
+  *::before,
+  *::after {
+    box-sizing: border-box;
+    margin: 0;
+    padding: 0;
+  }
+
+  html, body {
+    overflow-x: hidden;
+  }
+
+  html {
+    font-size: 14px;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+
+  body {
+    font-family: 'Montserrat', system-ui, sans-serif;
+    font-weight: 500;
+    background-color: var(--bg-primary);
+    color: var(--text-primary);
+    overflow: hidden;
+    user-select: text;
+    min-height: 100vh;
+    background-image: radial-gradient(circle, var(--dot-color) 1px, transparent 1px);
+    background-size: 24px 24px;
+    background-attachment: fixed;
+  }
+
+  #root {
+    min-height: 100vh;
+    display: flex;
+    flex-direction: column;
+  }
+
+  /* ── Selection ──────────────────────────────────────────────────────── */
+  ::selection {
+    background-color: rgba(232, 54, 79, 0.35);
+    color: var(--text-primary);
+  }
+
+  ::-moz-selection {
+    background-color: rgba(232, 54, 79, 0.35);
+    color: var(--text-primary);
+  }
+
+  /* ── Scrollbar ─────────────────────────────────────────────────────── */
+  ::-webkit-scrollbar {
+    width: 6px;
+    height: 6px;
+  }
+
+  ::-webkit-scrollbar-track {
+    background: var(--bg-primary);
+  }
+
+  ::-webkit-scrollbar-thumb {
+    background: var(--text-muted);
+    border-radius: 3px;
+    opacity: 0.5;
+  }
+
+  ::-webkit-scrollbar-thumb:hover {
+    background: var(--text-secondary);
+  }
+
+  ::-webkit-scrollbar-corner {
+    background: transparent;
+  }
+
+  /* ── Focus ──────────────────────────────────────────────────────────── */
+  *:focus-visible {
+    outline: none;
+  }
+
+  /* ── Inputs ─────────────────────────────────────────────────────────── */
+  input,
+  textarea {
+    user-select: text;
+    font-family: 'Montserrat', system-ui, sans-serif;
+    border: none !important;
+    outline: none !important;
+    box-shadow: none !important;
+  }
+
+  input::placeholder,
+  textarea::placeholder {
+    color: var(--text-muted);
+  }
+
+  /* ── Smooth Transitions ────────────────────────────────────────────── */
+  button,
+  a,
+  input,
+  textarea {
+    transition: all 0.2s ease;
+  }
+}
+
+/* ── Utility Classes ───────────────────────────────────────────────────── */
+@layer utilities {
+  .drag-region {
+    -webkit-app-region: drag;
+  }
+
+  .no-drag {
+    -webkit-app-region: no-drag;
+  }
+}
+
+/* ── Banner Gradient Animation ────────────────────────────────────────── */
+@keyframes banner-shimmer {
+  0% { background-position: 0% 50%; }
+  50% { background-position: 100% 50%; }
+  100% { background-position: 0% 50%; }
+}
+
+/* ── Safe Area Support (mobile) ────────────────────────────────────────── */
+@supports (padding: env(safe-area-inset-bottom)) {
+  .pb-safe {
+    padding-bottom: env(safe-area-inset-bottom);
+  }
+  .pt-safe {
+    padding-top: env(safe-area-inset-top);
+  }
+}
+
+.banner-gradient {
+  background: linear-gradient(
+    135deg,
+    #E8364F 0%,
+    #D42E45 15%,
+    #C22840 30%,
+    #E8364F 45%,
+    #F04D64 55%,
+    #E8364F 70%,
+    #C22840 85%,
+    #E8364F 100%
+  );
+  background-size: 300% 300%;
+  animation: banner-shimmer 6s ease infinite;
+}
