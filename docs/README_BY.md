@@ -2,7 +2,7 @@
   <img src="../assets/icon.png" width="128" height="128" alt="GuardCrypt лагатып">
 </p>
 
-<h1 align="center">GuardCrypt (VibeCrypt)</h1>
+<h1 align="center">GuardCrypt</h1>
 
 <p align="center">
   <strong>Схавай на відавочку.</strong><br>
@@ -54,7 +54,7 @@ GuardCrypt дазваляе хаваць зашыфраваныя паведам
 
 ```bash
 git clone https://github.com/SergeyLubivui-dev/GuardCrypt.git
-cd VibeCrypt
+cd GuardCrypt
 npm install
 npm run dev        # Распрацоўка
 npm run build      # Прадакшн-зборка

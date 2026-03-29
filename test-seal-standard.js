@@ -1,5 +1,5 @@
 /**
- * Test: VibeCrypt Seal Standard Level - Full Pipeline
+ * Test: GuardCrypt Seal Standard Level - Full Pipeline
  *
  * Tests the complete seal (embed) -> extract pipeline:
  * 1. Create a valid PNG programmatically
@@ -112,7 +112,7 @@ function createTestPNG(width, height) {
 
 async function testSealStandard() {
   console.log('===========================================================');
-  console.log(' VibeCrypt Seal Standard Level - Full Pipeline Test');
+  console.log(' GuardCrypt Seal Standard Level - Full Pipeline Test');
   console.log('===========================================================');
   console.log();
 
@@ -139,7 +139,7 @@ async function testSealStandard() {
   console.log();
 
   // --- Step 2: Build encrypted envelope ---
-  const secretMessage = 'Hello VibeCrypt! This is a secret test message for Standard protection.';
+  const secretMessage = 'Hello GuardCrypt! This is a secret test message for Standard protection.';
   const password = 'test-password-123';
 
   console.log(`[Step 2] Building encrypted envelope (Standard level)...`);

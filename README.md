@@ -2,7 +2,7 @@
   <img src="assets/icon.png" width="128" height="128" alt="GuardCrypt logo">
 </p>
 
-<h1 align="center">GuardCrypt (VibeCrypt)</h1>
+<h1 align="center">GuardCrypt</h1>
 
 <p align="center">
   <strong>Hide in plain sight.</strong><br>
@@ -64,7 +64,7 @@ Go to [**Releases**](https://github.com/SergeyLubivui-dev/GuardCrypt/releases) a
 ```bash
 # Clone
 git clone https://github.com/SergeyLubivui-dev/GuardCrypt.git
-cd VibeCrypt
+cd GuardCrypt
 
 # Install dependencies
 npm install

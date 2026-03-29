@@ -2,7 +2,7 @@
   <img src="../assets/icon.png" width="128" height="128" alt="GuardCrypt ロゴ">
 </p>
 
-<h1 align="center">GuardCrypt (VibeCrypt)</h1>
+<h1 align="center">GuardCrypt</h1>
 
 <p align="center">
   <strong>見えないところに隠す。</strong><br>
@@ -54,7 +54,7 @@ GuardCryptは、暗号化されたメッセージやファイルを普通のフ�
 
 ```bash
 git clone https://github.com/SergeyLubivui-dev/GuardCrypt.git
-cd VibeCrypt
+cd GuardCrypt
 npm install
 npm run dev        # 開発モード
 npm run build      # プロダクションビルド

@@ -2,7 +2,7 @@
   <img src="../assets/icon.png" width="128" height="128" alt="GuardCrypt лого">
 </p>
 
-<h1 align="center">GuardCrypt (VibeCrypt)</h1>
+<h1 align="center">GuardCrypt</h1>
 
 <p align="center">
   <strong>Спрячь на виду.</strong><br>
@@ -54,7 +54,7 @@ GuardCrypt позволяет прятать зашифрованные сооб
 
 ```bash
 git clone https://github.com/SergeyLubivui-dev/GuardCrypt.git
-cd VibeCrypt
+cd GuardCrypt
 npm install
 npm run dev        # Разработка
 npm run build      # Продакшн-сборка

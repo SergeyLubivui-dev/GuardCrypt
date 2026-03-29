@@ -1,5 +1,5 @@
 // ============================================================================
-// VibeCrypt — Ed25519 Key Pair Generator
+// GuardCrypt — Ed25519 Key Pair Generator
 //
 // One-time script. Run manually by the developer to produce a signing key pair.
 //   Private key  -> .keys/private.pem  (NEVER commit to git)

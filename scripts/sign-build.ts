@@ -1,5 +1,5 @@
 // ============================================================================
-// VibeCrypt — Build Signing Script
+// GuardCrypt — Build Signing Script
 //
 // Walks every file in dist/, computes SHA-256 hashes, builds a manifest,
 // signs it with the Ed25519 private key, and writes dist/integrity.json.

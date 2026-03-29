@@ -2,7 +2,7 @@
   <img src="../assets/icon.png" width="128" height="128" alt="GuardCrypt 标志">
 </p>
 
-<h1 align="center">GuardCrypt (VibeCrypt)</h1>
+<h1 align="center">GuardCrypt</h1>
 
 <p align="center">
   <strong>隐于无形。</strong><br>
@@ -54,7 +54,7 @@ GuardCrypt 允许您将加密的消息和文件隐藏在普通文件中——图
 
 ```bash
 git clone https://github.com/SergeyLubivui-dev/GuardCrypt.git
-cd VibeCrypt
+cd GuardCrypt
 npm install
 npm run dev        # 开发模式
 npm run build      # 生产构建

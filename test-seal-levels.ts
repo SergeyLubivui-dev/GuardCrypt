@@ -1,5 +1,5 @@
 /**
- * VibeCrypt Seal Level Tests — Hardened & Paranoid
+ * GuardCrypt Seal Level Tests — Hardened & Paranoid
  *
  * Tests the full pipeline: buildEnvelope -> stego embed -> stego extract -> extractEnvelope
  * for Hardened and Paranoid protection levels, plus a binary file secret test.
@@ -391,7 +391,7 @@ async function testFileSecret(): Promise<boolean> {
 
 async function main(): Promise<void> {
   console.log('==============================================');
-  console.log('VibeCrypt Seal Level Tests');
+  console.log('GuardCrypt Seal Level Tests');
   console.log('==============================================');
   console.log('Testing Hardened and Paranoid levels with full');
   console.log('envelope + steganography + extraction pipeline.');
